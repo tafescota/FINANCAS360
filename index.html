@@ -10392,7 +10392,7 @@ async function importarNovasRegrasExcel(event) {
     let linhasNaoLocalizadas = 0;
     origem.raw.slice(origem.headerIdx + 1).forEach(row => {
       const codigo = obterCodigoContaParaDominio(row?.[origem.colCodigo]);
-      const grupoPlanilha = origem.colGrupo >= 0 ? limparTextoECD(row?.[origem.colGrupo]) : '';
+      const grupoPlanilha = origem.colGrupo >= 0 ? String(row?.[origem.colGrupo] || '').trim() : '';
       if (grupoPlanilha && normalizarTexto(grupoPlanilha) !== normalizarTexto(grupoAtivo)) { linhasOutroGrupo += 1; return; }
       if (!codigo) { linhasSemCodigo += 1; return; }
       const chavePendencia = origem.colChavePendencia >= 0 ? String(row?.[origem.colChavePendencia] || '').trim() : '';
