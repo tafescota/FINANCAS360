@@ -8534,6 +8534,13 @@ function montarLinhasRecebimentoRateioDominio(item, codigoRecebimento, regrasNum
   return linhas;
 }
 
+function codigoTransferenciaEntreContasGrupo() {
+  const codigoConfigurado = obterCodigoContaParaDominio(
+    configGrupos?.[grupoAtivo]?.codigoTransferenciaEntreContas || ''
+  );
+  return codigoConfigurado || CODIGO_TRANSFERENCIA_ENTRE_CONTAS_ALVORAR;
+}
+
 function montarLinhasTransferenciasPareadasDominio() {
   const itensPorId = new Map(
     conciliacaoItensTemp
@@ -8541,6 +8548,7 @@ function montarLinhasTransferenciasPareadasDominio() {
       .map(item => [item.id, item])
   );
   const linhas = [];
+  const codigoTransferencia = codigoTransferenciaEntreContasGrupo();
   paresTransferenciasExtrato(extratoBancarioTemp).forEach(par => {
     const { empresaOrigem, empresaDestino } = dadosEmpresasTransferencia(par);
     const valor = Math.abs(arredondarMoeda(par.saida?.valor || par.entrada?.valor || 0));
@@ -8550,10 +8558,10 @@ function montarLinhasTransferenciasPareadasDominio() {
     const complemento = `Transferência entre contas - ${par.saida?.conta || 'origem'} para ${par.entrada?.conta || 'destino'}`;
     const data = fmtDate(par.saida?.data || par.entrada?.data);
     if (!transferenciaExigeNumerarios(par)) {
-      linhas.push(linhaDominio(data, CODIGO_TRANSFERENCIA_ENTRE_CONTAS_ALVORAR, bancoOrigem,
+      linhas.push(linhaDominio(data, codigoTransferencia, bancoOrigem,
         valor, complemento, empresaOrigem, 'PROPRIO'));
       linhas.push(linhaDominio(fmtDate(par.entrada?.data || par.saida?.data), bancoDestino,
-        CODIGO_TRANSFERENCIA_ENTRE_CONTAS_ALVORAR, valor, complemento, empresaDestino, 'PROPRIO'));
+        codigoTransferencia, valor, complemento, empresaDestino, 'PROPRIO'));
       return;
     }
     const itemOrigem = itensPorId.get(idNumerarioTransferencia(par, 'EMPRESA DO BANCO'));
@@ -8566,10 +8574,10 @@ function montarLinhasTransferenciasPareadasDominio() {
   });
   transferenciasAgrupadasAlvorar().forEach(grupo => {
     const complemento = `Transferencia propria agrupada - ${grupo.saida.conta}`;
-    linhas.push(linhaDominio(fmtDate(grupo.saida.data), CODIGO_TRANSFERENCIA_ENTRE_CONTAS_ALVORAR,
+    linhas.push(linhaDominio(fmtDate(grupo.saida.data), codigoTransferencia,
       codigoBancoConciliacao(grupo.saida.conta), Math.abs(grupo.saida.valor), complemento, grupo.empresa, 'PROPRIO'));
     grupo.entradas.forEach(({ mov }) => linhas.push(linhaDominio(fmtDate(mov.data),
-      codigoBancoConciliacao(mov.conta), CODIGO_TRANSFERENCIA_ENTRE_CONTAS_ALVORAR, Math.abs(mov.valor),
+      codigoBancoConciliacao(mov.conta), codigoTransferencia, Math.abs(mov.valor),
       `${complemento} para ${mov.conta}`, grupo.empresa, 'PROPRIO')));
   });
   return linhas;
