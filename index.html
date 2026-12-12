@@ -1210,7 +1210,16 @@ function validarExportacaoParcelasExtrato(linhas) {
   if (semVinculo.length) { alert(`${semVinculo.length} titulo(s) sem vinculo com o extrato. Revise o movimento ou marque para nao exportar.`); alterarVisaoPendenciasConciliacao('vinculos'); return false; }
   const transitoPendente = [...movimentosTransitoParcelas().values()].some(m => !codigoContaTransitoParcelas(m.cnpj));
   if (transitoPendente) { prepararPagamentosImportados(linhasImportadas, true); return false; }
-  if (linhas.some(l => !l[1] || !l[2]) && !contasPendentesTitulosExportaveisAlvorar(linhas)) { alert('Preencha as contas contabilizadas antes de exportar.'); return false; }
+  const linhasSemContaContabil = linhas.filter(l => !l[1] || !l[2]);
+  const grupoBonazzi = /\bbonazzi\b/.test(normalizarTexto(grupoAtivo));
+  if (linhasSemContaContabil.length && !contasPendentesTitulosExportaveisAlvorar(linhas) && !grupoBonazzi) {
+    alert('Preencha as contas contabilizadas antes de exportar.');
+    return false;
+  }
+  if (linhasSemContaContabil.length && grupoBonazzi) {
+    const continuar = confirm(`${linhasSemContaContabil.length} lancamento(s) estao com conta contabil pendente. O arquivo sera exportado com essas contas em branco para voce completar o de-para depois. Deseja continuar?`);
+    if (!continuar) return false;
+  }
   // ALVORAR: caixa segue as planilhas; diferenca do caixa com o extrato e informativa e nao bloqueia.
   const diferencas = conferirParcelasPorContaDia(linhas).filter(d => modoImportacaoDoGrupo() !== 'alvorar' || tipoContaAlvorar(d.conta) !== 'Caixa');
   if (diferencas.length) { alert(`Exportacao interrompida: ${diferencas.length} diferenca(s) por conta/dia. ${diferencas.slice(0,5).map(d => d.conta+' '+d.data).join('; ')}`); return false; }
