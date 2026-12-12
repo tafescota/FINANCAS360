@@ -436,8 +436,11 @@
       </div>
       <div class="novas-statusbar">
         <div class="bulk-tool-status" id="status-lote">Use a busca para localizar itens e preencher vários de uma vez.</div>
-        <div class="manual-save-action">
-          <button class="btn btn-blue btn-save-fill" onclick="salvarTudoPreenchido()">Salvar preenchimentos manuais</button>
+        <div class="manual-save-action" style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <button class="btn" onclick="exportarNovasRegrasExcel()">Exportar Excel</button>
+          <button class="btn" onclick="document.getElementById('novas-regras-excel-input').click()">Importar preenchido</button>
+          <button class="btn btn-blue btn-save-fill" style="grid-column:1/-1" onclick="salvarTudoPreenchido()">Salvar preenchimentos manuais</button>
+          <input type="file" id="novas-regras-excel-input" accept=".xlsx,.xlsm,.xls" style="display:none" onchange="importarNovasRegrasExcel(event)">
         </div>
       </div>
     </div>
@@ -1211,12 +1214,7 @@ function validarExportacaoParcelasExtrato(linhas) {
   const transitoPendente = [...movimentosTransitoParcelas().values()].some(m => !codigoContaTransitoParcelas(m.cnpj));
   if (transitoPendente) { prepararPagamentosImportados(linhasImportadas, true); return false; }
   const linhasSemContaContabil = linhas.filter(l => !l[1] || !l[2]);
-  const grupoBonazzi = /\bbonazzi\b/.test(normalizarTexto(grupoAtivo));
-  if (linhasSemContaContabil.length && !contasPendentesTitulosExportaveisAlvorar(linhas) && !grupoBonazzi) {
-    alert('Preencha as contas contabilizadas antes de exportar.');
-    return false;
-  }
-  if (linhasSemContaContabil.length && grupoBonazzi) {
+  if (linhasSemContaContabil.length && !contasPendentesTitulosExportaveisAlvorar(linhas)) {
     const continuar = confirm(`${linhasSemContaContabil.length} lancamento(s) estao com conta contabil pendente. O arquivo sera exportado com essas contas em branco para voce completar o de-para depois. Deseja continuar?`);
     if (!continuar) return false;
   }
@@ -10279,6 +10277,143 @@ function coletarCodigosNovasChaves() {
     codigosTemp[inp.dataset.chave] = obterCodigoContaParaDominio(inp.value);
     inp.value = codigosTemp[inp.dataset.chave];
   });
+}
+
+const CABECALHO_REGRAS_PENDENTES = [
+  'Grupo', 'Origem', 'Chave da pendencia', 'Chave da regra', 'Empresa do banco', 'Unidade da operacao',
+  'Fornecedor / Forma de recebimento', 'Plano de Contas / Origem', 'Historico', 'Trecho da regra',
+  'Tipo', 'Numero', 'Documento', 'Debito / Credito', 'Codigo Dominio'
+];
+
+function rotuloOrigemNovasRegras() {
+  if (origemNovasChaves === 'recebimentos') return 'Recebimentos';
+  if (origemNovasChaves === 'provisao_parcelas') return 'Provisoes';
+  return 'Pagamentos';
+}
+
+function chaveRegraPlanilhaPendente(item) {
+  if (origemNovasChaves === 'provisao_parcelas') return item.chaveRegraProvisao || item.chave || '';
+  if (origemNovasChaves === 'recebimentos') return item.chave || '';
+  return obterChaveRegraNova(item);
+}
+
+function exportarNovasRegrasExcel() {
+  if (!grupoAtivo) { alert('Selecione um grupo antes de exportar as regras pendentes.'); return; }
+  coletarCodigosNovasChaves();
+  if (!novasChavesTemp.length) { alert('Nao ha regras pendentes para exportar.'); return; }
+
+  const linhas = novasChavesTemp.map(item => [
+    grupoAtivo,
+    rotuloOrigemNovasRegras(),
+    item.chave || '',
+    chaveRegraPlanilhaPendente(item),
+    item.empresa || item.empresaOrigem || '',
+    item.centroCusto || item.empresaLancamento || '',
+    item.fornecedor || '',
+    item.plano || '',
+    item.historico || '',
+    item.trechoHistorico || '',
+    tipoOperacaoNovaChave(item),
+    item.numero || '',
+    item.tipoDoc || item.tipoDocumentoOrigem || '',
+    item.pontaProvisao || item.pontaNumerario || '',
+    obterCodigoContaParaDominio(codigosTemp[item.chave] || '')
+  ]);
+  const ws = XLSX.utils.aoa_to_sheet([CABECALHO_REGRAS_PENDENTES, ...linhas]);
+  ws['!autofilter'] = { ref: `A1:O${linhas.length + 1}` };
+  ws['!cols'] = [
+    { wch: 24 }, { wch: 16 }, { wch: 55 }, { wch: 55 }, { wch: 24 }, { wch: 24 }, { wch: 36 },
+    { wch: 30 }, { wch: 50 }, { wch: 30 }, { wch: 24 }, { wch: 18 }, { wch: 24 }, { wch: 20 }, { wch: 22 }
+  ];
+  const instrucoes = XLSX.utils.aoa_to_sheet([
+    ['Como preencher'],
+    ['Preencha somente a coluna Codigo Dominio na aba Regras pendentes.'],
+    ['Nao altere as colunas Grupo, Chave da pendencia ou Chave da regra. Elas identificam a regra ao importar.'],
+    ['Linhas deixadas sem Codigo Dominio continuarao pendentes.'],
+    ['Depois, volte ao mesmo grupo, importe novamente os titulos se necessario e clique em Importar preenchido.']
+  ]);
+  instrucoes['!cols'] = [{ wch: 120 }];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Regras pendentes');
+  XLSX.utils.book_append_sheet(wb, instrucoes, 'Como preencher');
+  const data = new Date().toLocaleDateString('pt-BR').replace(/\//g, '-');
+  const grupoArquivo = limparTextoExportacaoDominio(grupoAtivo).replace(/[^a-z0-9]+/gi, '_').replace(/^_+|_+$/g, '') || 'grupo';
+  XLSX.writeFile(wb, `regras_pendentes_${grupoArquivo}_${data}.xlsx`);
+}
+
+function localizarPlanilhaRegrasPendentes(wb) {
+  for (const nomePlanilha of wb.SheetNames || []) {
+    const ws = wb.Sheets[nomePlanilha];
+    const raw = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+    for (let i = 0; i < Math.min(raw.length, 30); i++) {
+      const cabecalho = (raw[i] || []).map(normalizarTexto);
+      const coluna = nomes => nomes.map(normalizarTexto).map(nome => cabecalho.indexOf(nome)).find(idx => idx >= 0) ?? -1;
+      const colCodigo = coluna(['Codigo Dominio', 'Codigo da conta contabil', 'Codigo contabil']);
+      const colChavePendencia = coluna(['Chave da pendencia']);
+      const colChaveRegra = coluna(['Chave da regra']);
+      if (colCodigo >= 0 && (colChavePendencia >= 0 || colChaveRegra >= 0)) {
+        return { raw, headerIdx: i, colGrupo: coluna(['Grupo']), colCodigo, colChavePendencia, colChaveRegra };
+      }
+    }
+  }
+  return null;
+}
+
+async function importarNovasRegrasExcel(event) {
+  const file = event.target.files?.[0];
+  event.target.value = '';
+  if (!file) return;
+  if (!grupoAtivo) { alert('Selecione o grupo que recebera as regras preenchidas.'); return; }
+  if (!novasChavesTemp.length) {
+    alert('Importe os titulos deste grupo primeiro, para o sistema reconstruir as regras pendentes antes de receber o Excel preenchido.');
+    return;
+  }
+  try {
+    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true });
+    const origem = localizarPlanilhaRegrasPendentes(wb);
+    if (!origem) throw new Error('Nao encontrei as colunas Chave da pendencia / Chave da regra e Codigo Dominio.');
+
+    const porPendencia = new Map();
+    const porRegra = new Map();
+    const adicionar = (mapa, chave, item) => {
+      const id = String(chave || '').trim();
+      if (!id) return;
+      if (!mapa.has(id)) mapa.set(id, []);
+      mapa.get(id).push(item);
+    };
+    novasChavesTemp.forEach(item => {
+      adicionar(porPendencia, item.chave, item);
+      adicionar(porRegra, chaveRegraPlanilhaPendente(item), item);
+    });
+
+    const preenchidas = new Set();
+    let linhasSemCodigo = 0;
+    let linhasOutroGrupo = 0;
+    let linhasNaoLocalizadas = 0;
+    origem.raw.slice(origem.headerIdx + 1).forEach(row => {
+      const codigo = obterCodigoContaParaDominio(row?.[origem.colCodigo]);
+      const grupoPlanilha = origem.colGrupo >= 0 ? limparTextoECD(row?.[origem.colGrupo]) : '';
+      if (grupoPlanilha && normalizarTexto(grupoPlanilha) !== normalizarTexto(grupoAtivo)) { linhasOutroGrupo += 1; return; }
+      if (!codigo) { linhasSemCodigo += 1; return; }
+      const chavePendencia = origem.colChavePendencia >= 0 ? String(row?.[origem.colChavePendencia] || '').trim() : '';
+      const chaveRegra = origem.colChaveRegra >= 0 ? String(row?.[origem.colChaveRegra] || '').trim() : '';
+      const correspondentes = porPendencia.get(chavePendencia) || porRegra.get(chaveRegra) || [];
+      if (!correspondentes.length) { linhasNaoLocalizadas += 1; return; }
+      correspondentes.forEach(item => {
+        codigosTemp[item.chave] = codigo;
+        preenchidas.add(item.chave);
+      });
+    });
+
+    if (!preenchidas.size) {
+      throw new Error(`Nenhuma regra deste grupo foi preenchida. Sem codigo: ${linhasSemCodigo}; outro grupo: ${linhasOutroGrupo}; nao localizada: ${linhasNaoLocalizadas}.`);
+    }
+    renderNovasChaves();
+    const salvas = await salvarTudoPreenchido();
+    alert(`${preenchidas.size} regra${preenchidas.size !== 1 ? 's' : ''} recebida${preenchidas.size !== 1 ? 's' : ''} do Excel e ${salvas} salva${salvas !== 1 ? 's' : ''}. ${linhasSemCodigo ? `${linhasSemCodigo} linha(s) sem codigo continuaram pendentes. ` : ''}${linhasNaoLocalizadas ? `${linhasNaoLocalizadas} linha(s) nao foram localizadas na importacao atual.` : ''}`.trim());
+  } catch (err) {
+    alert('Erro ao importar o Excel de regras preenchidas: ' + err.message);
+  }
 }
 
 async function salvarTudoPreenchido() {
